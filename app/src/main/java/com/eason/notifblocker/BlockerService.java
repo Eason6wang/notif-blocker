@@ -51,15 +51,21 @@ public class BlockerService extends NotificationListenerService {
             Notification notification = sbn.getNotification();
             String pkg = sbn.getPackageName();
             String title = str(notification.extras.getCharSequence(Notification.EXTRA_TITLE));
-            String text = str(notification.extras.getCharSequence(Notification.EXTRA_TEXT));
             Rule hit = Store.firstMatch(this, pkg, title);
+            // Android may already be showing a banner. Don't wait for label lookup or history writes.
+            if (hit != null) {
+                String key = sbn.getKey();
+                try {
+                    cancelNotification(key);
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "cancel failed; will verify and try snoozing", error);
+                }
+                handler.postDelayed(() -> verify(key, pkg, title), VERIFY_DELAY_MS);
+            }
+            String text = str(notification.extras.getCharSequence(Notification.EXTRA_TEXT));
             Store.recordSeen(this, new Seen(System.currentTimeMillis(), pkg, label(pkg), title, text,
                 str(notification.getChannelId()), sbn.isOngoing(), sbn.isClearable(), hit == null ? "" : "pending"));
-            if (hit == null) return;
-            final String key = sbn.getKey();
-            Store.countBlocked(this);
-            cancelNotification(key);
-            handler.postDelayed(() -> verify(key, pkg, title), VERIFY_DELAY_MS);
+            if (hit != null) Store.countBlocked(this);
         } catch (Exception error) {
             Log.w(TAG, "handle failed", error);
         }
